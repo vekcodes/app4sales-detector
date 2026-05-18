@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/detect.py",
+      "use": "@vercel/python"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/api/detect",
+      "dest": "/api/detect.py"
+    },
+    {
+      "src": "/api/info",
+      "dest": "/api/detect.py"
+    },
+    {
+      "src": "/",
+      "dest": "/api/detect.py"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# App4Sales Integration Detector
+# No external dependencies — Python standard library only
+# (http.server, urllib, json, re, ssl, datetime are all built-in)
