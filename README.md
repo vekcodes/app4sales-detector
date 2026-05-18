@@ -57,14 +57,36 @@ Example response:
 GET /api/info        (or /)
 ```
 
-## Confidence levels
+## Verdicts
+
+`if_app4sales_integration`:
+
+| Value     | Meaning |
+|-----------|---------|
+| `yes`     | App4Sales / Portal4Sales confirmed |
+| `no`      | Site **was readable** and no footprint found anywhere checked |
+| `unknown` | Site could not be read (bot wall / block / timeout) — **not** a confirmed negative |
+
+`confidence`:
 
 | Value    | Meaning |
 |----------|---------|
-| `high`   | Portal link found **and** live portal returns 200 with fingerprint |
-| `medium` | Portal link found, portal returns 200, but no fingerprint match |
-| `low`    | Portal link found, but slug did not resolve (renamed/dead tenant) |
-| `none`   | No App4Sales portal link found anywhere checked |
+| `high`   | Slug link + live portal 200 + fingerprint, **or** custom-domain portal fingerprint |
+| `medium` | Slug link + portal 200, no fingerprint |
+| `low`    | Link/host referenced but slug did not resolve (renamed/dead tenant) |
+| `none`   | No positive signal |
+
+## How it reaches every detectable case
+
+- Reads `<a>` tags **and** href-like strings inside JSON/JS payloads, after
+  normalizing escaped slashes / unicode / percent / HTML entities — so it
+  catches links embedded by SSR frameworks (Next.js, etc.).
+- Follows ranked B2B-keyword links (multilingual: EN/NL/DE/FR/ES/IT) plus
+  `sitemap.xml` and common root paths, capped for serverless time limits.
+- If no `shop.app4sales.net` link exists, probes likely **custom-domain**
+  portals (`shop./b2b./portal.` subdomains, `/login.html` paths) for the
+  portal fingerprint.
+- Returns `unknown` (never a false `no`) when the site can't be read.
 
 ## Important limitation
 
