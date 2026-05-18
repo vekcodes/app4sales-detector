@@ -35,8 +35,16 @@ FINGERPRINTS = ['p4sbase', 'lang="xyz"', "mainviewmodel", "registrationpanel"]
 TWEAKWISE_TOKENS = ["tweakwise", "gateway.tweakwise.com"]
 
 # If the portal link is not on the homepage, customers usually put it behind
-# one of these common entry paths.
+# one of these common entry paths (tried relative to the site root).
 FALLBACK_PATHS = ["/login", "/b2b", "/shop", "/order", "/wholesale", "/dealer", "/portal"]
+
+# Words that, in a link's href or anchor text, suggest it leads to the B2B
+# portal entry page (e.g. fyrongroup: /en-gb/business/b2b-portal).
+PORTAL_KEYWORDS = ["b2b", "portal", "login", "webshop", "wholesale",
+                   "dealer", "trade", "ordering", "order-online", "b2b-portal"]
+
+# Cap total page fetches so we stay well within the serverless time limit.
+MAX_PAGE_FETCHES = 10
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
@@ -66,11 +74,43 @@ def fetch(url, timeout=12):
         return 0, ""
 
 
+ANCHOR_RE = re.compile(r'<a\b[^>]*?href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
+                        re.IGNORECASE | re.DOTALL)
+
+
+def candidate_links(html, page_url):
+    """From a page's HTML, return same-host URLs whose href or anchor text
+    looks like a B2B / portal entry point, most-promising first."""
+    host = urllib.parse.urlparse(page_url).netloc
+    seen, out = set(), []
+    for href, text in ANCHOR_RE.findall(html):
+        if href.startswith(("#", "mailto:", "tel:", "javascript:")):
+            continue
+        absu = urllib.parse.urljoin(page_url, href)
+        p = urllib.parse.urlparse(absu)
+        if p.scheme not in ("http", "https") or p.netloc != host:
+            continue
+        hay = (href + " " + re.sub(r"<[^>]+>", " ", text)).lower()
+        if not any(k in hay for k in PORTAL_KEYWORDS):
+            continue
+        absu = absu.split("#")[0]
+        if absu in seen:
+            continue
+        seen.add(absu)
+        # Prefer the most specific signal ("b2b-portal" > generic "order").
+        score = sum(2 if k in ("b2b", "portal", "b2b-portal") else 1
+                    for k in PORTAL_KEYWORDS if k in hay)
+        out.append((score, absu))
+    out.sort(key=lambda x: -x[0])
+    return [u for _, u in out]
+
+
 def detect(url):
     """Core detection. Returns the full result dict."""
     if not url.startswith("http"):
         url = "https://" + url
     base = url.rstrip("/")
+    root = "{0}://{1}".format(*urllib.parse.urlparse(base)[:2])
 
     result = {
         "url": url,
@@ -92,24 +132,44 @@ def detect(url):
     }
 
     # --- Step 1: find the portal link on the customer's site -----------------
+    # Start with the given page, then follow B2B-ish internal links found on
+    # it, then guessed root paths — capped at MAX_PAGE_FETCHES total.
     slug = None
-    for path in [""] + FALLBACK_PATHS:
-        target = base + path
-        result["checked_paths"].append(path or "/")
+    queue = [base]
+    queued = {base}
+    homepage_scanned = False
+
+    while queue and len(result["checked_paths"]) < MAX_PAGE_FETCHES:
+        target = queue.pop(0)
+        result["checked_paths"].append(target)
         status, html = fetch(target, timeout=12)
-        if status == 0 and path == "":
+        if status == 0 and target == base:
             result["errors"].append(f"could not fetch {target}")
         if not html:
             continue
         if any(t in html.lower() for t in TWEAKWISE_TOKENS):
             result["tweakwise_detected"] = True
+
         m = LINK_RE.search(html)
         if m:
             slug = m.group(1)
             result["evidence"].append(
-                f"link:{PORTAL_HOST}/{slug}/ found on {path or '/'}"
+                f"link:{PORTAL_HOST}/{slug}/ found on {target}"
             )
             break
+
+        # Only expand the frontier from the first (entry) page.
+        if not homepage_scanned:
+            homepage_scanned = True
+            for u in candidate_links(html, target):
+                if u not in queued:
+                    queued.add(u)
+                    queue.append(u)
+            for path in FALLBACK_PATHS:
+                u = root + path
+                if u not in queued:
+                    queued.add(u)
+                    queue.append(u)
 
     if not slug:
         # No portal link anywhere we looked.
