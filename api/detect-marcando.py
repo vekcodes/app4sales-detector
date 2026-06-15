@@ -243,7 +243,7 @@ def detect(url):
 
     result = {
         "url": url,
-        "if_marcando_integration": "no",
+        "is_marcando": False,
         "confidence": "none",
         "platform": "Marcando (ERP-integrated B2B/B2C e-commerce, by Encima)",
         "slug": None,
@@ -283,7 +283,7 @@ def detect(url):
         # hosts their portal at their own root or a known path).
         hits = fingerprint_hits(norm, hdrs)
         if len(hits) >= FP_HIGH_THRESHOLD:
-            result.update(if_marcando_integration="yes", confidence="high",
+            result.update(is_marcando=True, confidence="high",
                           portal_url=target)
             result["evidence"].append(
                 f"Marcando portal fingerprint at {target} ({', '.join(hits[:4])})")
@@ -318,23 +318,23 @@ def detect(url):
         result["portal_url"] = portal_url
         result["pages_checked"].append(portal_url)
         if status == 200 and len(hits) >= FP_HIGH_THRESHOLD:
-            result.update(if_marcando_integration="yes", confidence="high")
+            result.update(is_marcando=True, confidence="high")
             result["evidence"] += [f"portal HTTP {status}",
                                    "fingerprint: " + ", ".join(hits[:4])]
         elif status == 200 and hits:
-            result.update(if_marcando_integration="yes", confidence="medium")
+            result.update(is_marcando=True, confidence="medium")
             result["evidence"] += [f"portal HTTP {status}",
                                    "fingerprint: " + ", ".join(hits[:4])]
         elif status == 200:
-            result.update(if_marcando_integration="yes", confidence="medium")
+            result.update(is_marcando=True, confidence="medium")
             result["evidence"].append(f"portal HTTP {status} (no fingerprint tokens)")
         elif status in (301, 302, 403):
             # Portal redirects or gates behind auth — slug link in HTML is enough.
-            result.update(if_marcando_integration="yes", confidence="medium")
+            result.update(is_marcando=True, confidence="medium")
             result["evidence"].append(
                 f"portal HTTP {status} — link present, portal gated (auth/redirect)")
         else:
-            result.update(if_marcando_integration="yes", confidence="low")
+            result.update(is_marcando=True, confidence="low")
             result["evidence"].append(
                 f"portal HTTP {status} — link present but slug did not resolve")
         return result
@@ -357,7 +357,7 @@ def detect(url):
         status, hits = check_for_marcando_portal(pu)
         result["pages_checked"].append(pu)
         if len(hits) >= FP_HIGH_THRESHOLD:
-            result.update(if_marcando_integration="yes", confidence="high",
+            result.update(is_marcando=True, confidence="high",
                           portal_url=pu)
             result["evidence"].append(
                 f"custom-domain Marcando portal at {pu} ({', '.join(hits[:4])})")
@@ -369,18 +369,18 @@ def detect(url):
 
     # If we collected any weak evidence, report low confidence.
     if result["evidence"]:
-        result.update(if_marcando_integration="yes", confidence="low")
+        result.update(is_marcando=True, confidence="low")
         return result
 
     # --- Pass 4: nothing conclusive ------------------------------------------
     if bare_host_seen:
-        result.update(if_marcando_integration="yes", confidence="low")
+        result.update(is_marcando=True, confidence="low")
         result["evidence"].append(
             "marcando.be referenced on site but no resolvable portal found")
         return result
 
     if not fetched_ok:
-        result.update(if_marcando_integration="unknown", confidence="none")
+        result.update(is_marcando=None, confidence="none")
         result["errors"].append(
             "site returned no usable HTML (bot protection, block, or timeout) "
             "— cannot determine; not a confirmed negative")
@@ -400,10 +400,10 @@ INFO = {
     ),
     "usage": "/api/detect-marcando?url=https://a-wholesaler.com",
     "verdicts": {
-        "yes": "Marcando confirmed",
-        "no": "site was readable and no Marcando footprint found anywhere checked",
-        "unknown": "site could not be read (bot wall/block/timeout) — NOT a "
-                   "confirmed negative",
+        "true": "Marcando confirmed",
+        "false": "site was readable and no Marcando footprint found anywhere checked",
+        "null": "site could not be read (bot wall/block/timeout) — NOT a "
+                "confirmed negative",
     },
     "confidence": "high | medium | low | none",
     "fingerprints_used": [
@@ -451,7 +451,7 @@ class handler(BaseHTTPRequestHandler):
         except Exception as e:
             self._json(500, {
                 "url": url,
-                "if_marcando_integration": "unknown",
+                "is_marcando": None,
                 "confidence": "none",
                 "errors": [f"{type(e).__name__}: {e}"],
             })
